@@ -3,6 +3,69 @@ let
   latitudeEq = import ../../modules/nixos/audio/latitude-eq.nix;
   speakerPreamp = latitudeEq.preamp * 0.354813389234;
   limiterBypass = false;
+  # LR4: two Butterworth sections per branch. Flat summation assumes
+  # matching gains and phase; the IR and Bankstown change the final response.
+  # Experimental handoff based on the IR analysis; verify by listening.
+  crossoverHz = 2500.0;
+  crossoverQ = 0.70710678;
+  crossoverBranches = [
+    {
+      source = "ir_l";
+      prefix = "wet_lp_l";
+      label = "bq_lowpass";
+      target = "ir_mix_l:In 1";
+    }
+    {
+      source = "dry_delay_l";
+      prefix = "dry_hp_l";
+      label = "bq_highpass";
+      target = "ir_mix_l:In 2";
+    }
+    {
+      source = "ir_r";
+      prefix = "wet_lp_r";
+      label = "bq_lowpass";
+      target = "ir_mix_r:In 1";
+    }
+    {
+      source = "dry_delay_r";
+      prefix = "dry_hp_r";
+      label = "bq_highpass";
+      target = "ir_mix_r:In 2";
+    }
+  ];
+  crossoverNodes = pkgs.lib.concatMap (
+    branch:
+    map
+      (stage: {
+        name = "${branch.prefix}_${toString stage}";
+        type = "builtin";
+        label = branch.label;
+        control = {
+          "Freq" = crossoverHz;
+          "Q" = crossoverQ;
+          "Gain" = 0.0;
+        };
+      })
+      [
+        1
+        2
+      ]
+  ) crossoverBranches;
+  crossoverLinks = pkgs.lib.concatMap (branch: [
+    {
+      output = "${branch.source}:Out";
+      input = "${branch.prefix}_1:In";
+    }
+    {
+      output = "${branch.prefix}_1:Out";
+      input = "${branch.prefix}_2:In";
+    }
+    {
+      output = "${branch.prefix}_2:Out";
+      input = branch.target;
+    }
+  ]) crossoverBranches;
 in
 {
   environment.systemPackages = [
@@ -45,7 +108,7 @@ in
     extraLv2Packages = [ pkgs.bankstown-lv2 ];
     extraConfig.pipewire = {
       "20-bankstown" = {
-        # Preamp -> gentle Bankstown bass enhancement -> IR/dry mix -> limiter.
+        # Preamp -> split -> IR/low-pass + Bankstown/delay/high-pass -> mix -> limiter.
         # Keep the existing sink ID and config filename for routing compatibility.
         "context.modules" = [
           {
@@ -78,7 +141,7 @@ in
                   }
                   {
                     name = "bankstown";
-                    # Add bass harmonics that small speakers can reproduce.
+                    # Add bass harmonics on the dry branch only.
                     type = "lv2";
                     plugin = "https://chadmed.au/bankstown";
                     control = {
@@ -130,7 +193,7 @@ in
                       "Feedforward" = 0.0;
                     };
                   }
-                  # Combine the IR branch at 1.0 gain with the dry branch at 0.6.
+                  # Mix low-passed IR at 0.9 gain with high-passed dry at 0.7.
                   {
                     name = "ir_mix_l";
                     type = "builtin";
@@ -153,9 +216,9 @@ in
                     name = "ir_preamp_l";
                     type = "builtin";
                     label = "linear";
-                    # Reduce the IR input to 0.6 amplitude (about -4.4 dB).
+                    # Trial wet gain for the 250 Hz crossover; verify the combined response.
                     control = {
-                      "Mult" = 0.6;
+                      "Mult" = 1.0;
                       "Add" = 0.0;
                     };
                   }
@@ -174,9 +237,9 @@ in
                     name = "ir_preamp_r";
                     type = "builtin";
                     label = "linear";
-                    # Reduce the IR input to 0.6 amplitude (about -4.4 dB).
+                    # Trial wet gain for the 250 Hz crossover; verify the combined response.
                     control = {
-                      "Mult" = 0.6;
+                      "Mult" = 1.0;
                       "Add" = 0.0;
                     };
                   }
@@ -192,6 +255,7 @@ in
                     };
                   }
                 ]
+                ++ crossoverNodes
                 ++ pkgs.lib.optionals (!limiterBypass) [
                   {
                     # Catch peaks above -1.5 dB with 5 ms lookahead.
@@ -212,19 +276,19 @@ in
                 links = [
                   {
                     output = "eq_preamp_l:Out";
-                    input = "bankstown:in_l";
-                  }
-                  {
-                    output = "eq_preamp_r:Out";
-                    input = "bankstown:in_r";
-                  }
-                  {
-                    output = "bankstown:out_l";
                     input = "eq_copy_l:In";
                   }
                   {
-                    output = "bankstown:out_r";
+                    output = "eq_preamp_r:Out";
                     input = "eq_copy_r:In";
+                  }
+                  {
+                    output = "bankstown:out_l";
+                    input = "dry_delay_l:In";
+                  }
+                  {
+                    output = "bankstown:out_r";
+                    input = "dry_delay_r:In";
                   }
                   {
                     output = "eq_copy_l:Out";
@@ -236,11 +300,11 @@ in
                   }
                   {
                     output = "eq_copy_l:Out";
-                    input = "dry_delay_l:In";
+                    input = "bankstown:in_l";
                   }
                   {
                     output = "eq_copy_r:Out";
-                    input = "dry_delay_r:In";
+                    input = "bankstown:in_r";
                   }
                   {
                     output = "ir_preamp_l:Out";
@@ -250,23 +314,8 @@ in
                     output = "ir_preamp_r:Out";
                     input = "ir_r:In";
                   }
-                  {
-                    output = "ir_l:Out";
-                    input = "ir_mix_l:In 1";
-                  }
-                  {
-                    output = "ir_r:Out";
-                    input = "ir_mix_r:In 1";
-                  }
-                  {
-                    output = "dry_delay_l:Out";
-                    input = "ir_mix_l:In 2";
-                  }
-                  {
-                    output = "dry_delay_r:Out";
-                    input = "ir_mix_r:In 2";
-                  }
                 ]
+                ++ crossoverLinks
                 ++ pkgs.lib.optionals (!limiterBypass) [
                   {
                     output = "ir_mix_l:Out";
