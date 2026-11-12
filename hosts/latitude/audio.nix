@@ -199,8 +199,8 @@ in
                     type = "builtin";
                     label = "mixer";
                     control = {
-                      "Gain 1" = 0.4;
-                      "Gain 2" = 0.5;
+                      "Gain 1" = 0.9;
+                      "Gain 2" = 0.7;
                     };
                   }
                   {
@@ -208,8 +208,8 @@ in
                     type = "builtin";
                     label = "mixer";
                     control = {
-                      "Gain 1" = 0.4;
-                      "Gain 2" = 0.5;
+                      "Gain 1" = 0.9;
+                      "Gain 2" = 0.7;
                     };
                   }
                   {
