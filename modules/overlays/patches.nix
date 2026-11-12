@@ -34,6 +34,14 @@
       sound-theme-freedesktop = prev.sound-theme-freedesktop.overrideAttrs (prevAttrs: {
         postInstall = (prevAttrs.postInstall or "") + "rm -f $out/share/sounds/freedesktop/stereo/screen-capture.oga";
       });
+
+      vscode = prev.vscode.overrideAttrs (old: {
+        # ln: target 'resources/app/node_modules/@vscode/ripgrep/bin/rg': No such file or directory
+        postPatch = builtins.replaceStrings
+          [ "resources/app/node_modules/@vscode/ripgrep/bin/rg" ]
+          [ "resources/app/node_modules/@vscode/ripgrep-universal/bin/linux-x64/rg" ]
+          old.postPatch;
+      });
     })
   ];
 }
