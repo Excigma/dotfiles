@@ -80,7 +80,7 @@
     xournalpp
 
     # media creators - video & graphics
-    # blender
+    blender
     fdk-aac-encoder
     gimp
     gradia
