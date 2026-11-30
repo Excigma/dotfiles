@@ -104,6 +104,47 @@ in
     };
   };
 
+  # api.alsa.soft-mixer gives PipeWire independent software volume for the
+  # four speaker channels even though the ALC289 only has one shared hardware
+  # amp. That also means PipeWire no longer watches the hardware mixer, and the
+  # GDM -> user session transition can leave it muted/at zero. Pin it to full
+  # scale once per login; software volume then works normally.
+  systemd.user.services.latitude-audio-init = {
+    description = "Set the ALC289 hardware mixer to full scale";
+    wantedBy = [ "default.target" ];
+    after = [
+      "pipewire.service"
+      "wireplumber.service"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${
+        pkgs.writeShellApplication {
+          name = "latitude-audio-init";
+          runtimeInputs = [
+            pkgs.alsa-utils
+            pkgs.coreutils
+          ];
+          text = ''
+            # Let GDM's PipeWire drop the codec before re-applying the mixer.
+            sleep 6
+            for _ in $(seq 1 20); do
+              if amixer -c PCH sset Master 87 unmute >/dev/null 2>&1; then
+                for ctl in Front Center LFE Side Headphone PCM; do
+                  amixer -c PCH sset "$ctl" 87 unmute >/dev/null 2>&1 || true
+                done
+                exit 0
+              fi
+              sleep 1
+            done
+            exit 1
+          '';
+        }
+      }/bin/latitude-audio-init";
+    };
+  };
+
   services.pipewire = {
     extraLv2Packages = [ pkgs.bankstown-lv2 ];
     extraConfig.pipewire = {
@@ -429,6 +470,23 @@ in
     wireplumber.extraConfig = {
       "60-effects-routing" = {
         "wireplumber.settings"."node.stream.restore-target" = false;
+      };
+      # The ALC289 has one shared hardware amp for all four speaker channels.
+      # Soft mixing lets PipeWire keep independent software volume per channel
+      # instead of trying to drive four hardware faders that don't exist.
+      "99-latitude-soft-mixer" = {
+        "monitor.alsa.rules" = [
+          {
+            matches = [
+              { "device.name" = "alsa_card.pci-0000_00_1f.3"; }
+            ];
+            actions = {
+              "update-props" = {
+                "api.alsa.soft-mixer" = true;
+              };
+            };
+          }
+        ];
       };
     };
   };

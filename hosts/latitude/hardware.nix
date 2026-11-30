@@ -9,6 +9,17 @@
     enableRedistributableFirmware = lib.mkDefault true;
     cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 
+    # HDA boot patch (hdajackretask-style) for the Latitude 7440's ALC289.
+    # The bottom speaker pair is pin 0x17; the top pair is wired to pin 0x21,
+    # which the BIOS describes as the headphone jack. The patch points 0x21 at
+    # the speaker DAC (0x02) and un-mutes it, so both pairs share one path and
+    # volume. PipeWire drives the hardware mixer, which keeps 0x21 un-muted.
+    firmware = [
+      (pkgs.writeTextDir "/lib/firmware/hda-jack-retask.fw" (
+        builtins.readFile ../../etc/firmware/hda-jack-retask.fw
+      ))
+    ];
+
     sensor.iio.enable = true;
     logitech.wireless = {
       enableGraphical = true;
@@ -58,7 +69,12 @@
       "zswap.enabled=0"
     ];
     extraModprobeConfig = ''
-      options snd-hda-intel model=1028:0a61
+      # The Latitude 7440 (ALC289, codec SSID 1028:0c0c) has four internal
+      # speakers. The bottom pair is pin 0x17; the top pair hangs off pin 0x21,
+      # which the BIOS describes as the headphone jack. Load the HDA patch
+      # firmware shipped below (hdajackretask-style) so the top pair is
+      # retasked to an internal speaker and shares the speaker DAC/volume.
+      options snd-hda-intel patch=hda-jack-retask.fw
     '';
   };
 
