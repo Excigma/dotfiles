@@ -7,6 +7,7 @@
 {
   imports = [
     ./desktop.nix
+    ../../modules/nixos/android-adb.nix
     ../../modules/nixos/virtualisation.nix
   ]
   ++ (if builtins.pathExists ../../secrets/default.nix then [ ../../secrets ] else [ ]);
